@@ -2,6 +2,8 @@ import os
 import json
 import shutil
 
+from python_script.interrupt import raise_if_stopped
+
 def info(msg, queue=None):
     """キューがあればqueue.put、なければprintする共通メッセージ関数"""
     if queue is not None:
@@ -9,7 +11,7 @@ def info(msg, queue=None):
     else:
         print(msg)
 
-def noise_reduction(config_path, scene_change_frame_file, final_jpg, queue=None):
+def noise_reduction(config_path, scene_change_frame_file, final_jpg, queue=None, stop_event=None):
 
     #倍率(scale)の読み込み (JSON形式)
     try:
@@ -21,7 +23,7 @@ def noise_reduction(config_path, scene_change_frame_file, final_jpg, queue=None)
         # 万が一のエラー時の安全策
         magnification = 2 
             
-    def process_frames(scene_change_frame_file, magnification, queue=None):
+    def process_frames(scene_change_frame_file, magnification, queue=None, stop_event=None):
         delete_frame_list = []
         copy_frame_list = []
 
@@ -45,6 +47,7 @@ def noise_reduction(config_path, scene_change_frame_file, final_jpg, queue=None)
 
         # 削除処理
         for frame in delete_frame_list:
+            raise_if_stopped(stop_event)
             frame_path = os.path.join(final_jpg, frame)
             if os.path.exists(frame_path):
                 os.remove(frame_path)
@@ -52,6 +55,7 @@ def noise_reduction(config_path, scene_change_frame_file, final_jpg, queue=None)
 
         # コピー処理
         for i in range(len(copy_frame_list)):
+            raise_if_stopped(stop_event)
             for j in range(magnification - 1):
                 index = magnification * (i + 1) - ((magnification + i) - j)
                 if index < len(delete_frame_list):  # インデックスチェック
@@ -63,4 +67,4 @@ def noise_reduction(config_path, scene_change_frame_file, final_jpg, queue=None)
                         shutil.copyfile(src_path, dst_path)
                         #info(f"コピー: {src_frame} から {dst_frame} へ", queue)
                         
-    process_frames(scene_change_frame_file, magnification, queue)
+    process_frames(scene_change_frame_file, magnification, queue, stop_event)

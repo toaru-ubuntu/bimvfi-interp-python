@@ -50,7 +50,7 @@ def get_video_info(ffprobe_path, video_path, temp_folder, queue=None, lang="en")
         f.write(str(Frate) + "\n")
     return duration, Frate
 
-def run_ffmpeg(ffmpeg_path, video_path, Frate, jpg_folder):
+def run_ffmpeg(ffmpeg_path, video_path, Frate, jpg_folder, stop_event=None):
     cmd = [
         ffmpeg_path, "-i", video_path,
         "-pix_fmt", "yuvj420p",
@@ -59,6 +59,12 @@ def run_ffmpeg(ffmpeg_path, video_path, Frate, jpg_folder):
         os.path.join(jpg_folder, "%08d.jpg")
     ]
     ffmpeg_process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # wait() は停止できないので poll して、STOP なら ffmpeg を終了する。
+    while ffmpeg_process.poll() is None:
+        if stop_event is not None and stop_event.is_set():
+            ffmpeg_process.terminate()
+            break
+        time.sleep(0.1)
     ffmpeg_process.wait()
 
 def monitor_progress(jpg_folder, total_frames, thread1, queue=None, lang="en"):
@@ -82,7 +88,7 @@ def monitor_progress(jpg_folder, total_frames, thread1, queue=None, lang="en"):
 
 def convert_video_to_images(
     ffmpeg_path, ffprobe_path, temp_folder, jpg_folder,
-    material_folder, filename_path, queue=None, lang="en"
+    material_folder, filename_path, queue=None, lang="en", stop_event=None
 ):
     filename = file_and_directory_check(material_folder, filename_path, jpg_folder, queue, lang)
     if filename is None:
@@ -95,13 +101,17 @@ def convert_video_to_images(
     duration, Frate = get_video_info(ffprobe_path, video_path, temp_folder, queue, lang)
     total_frames = int(round(duration * Frate, 0))
 
-    thread1 = threading.Thread(target=run_ffmpeg, args=(ffmpeg_path, video_path, Frate, jpg_folder))
+    thread1 = threading.Thread(target=run_ffmpeg, args=(ffmpeg_path, video_path, Frate, jpg_folder, stop_event))
     thread2 = threading.Thread(target=monitor_progress, args=(jpg_folder, total_frames, thread1, queue, lang))
 
     thread1.start()
     thread2.start()
     thread1.join()
     thread2.join()
+
+    if stop_event is not None and stop_event.is_set():
+        from python_script.interrupt import StopRequested
+        raise StopRequested("画像変換を停止しました")
 
     time.sleep(0.5)
     file_count = len([entry.name for entry in os.scandir(jpg_folder) if entry.is_file()])

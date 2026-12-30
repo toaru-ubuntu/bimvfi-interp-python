@@ -1,6 +1,8 @@
 import os
 import time
 
+from python_script.interrupt import raise_if_stopped
+
 def info(msg, queue=None):
     """キューがあればqueue.put、なければprintする共通メッセージ関数"""
     if queue is not None:
@@ -8,7 +10,7 @@ def info(msg, queue=None):
     else:
         print(msg)
 
-def calculate_gaps(jpg_folder, gap_file, queue=None, lang="en"):
+def calculate_gaps(jpg_folder, gap_file, queue=None, lang="en", stop_event=None):
     if lang == "ja":
         info("重複フレームを削除した情報を収集しています・・・。", queue)
     elif lang == "en":
@@ -33,6 +35,7 @@ def calculate_gaps(jpg_folder, gap_file, queue=None, lang="en"):
     for file in file_list:
         if not file.endswith('.jpg'):
             continue
+        raise_if_stopped(stop_event)
 
         # ファイル名から番号部分を抽出
         file_name = os.path.basename(file)

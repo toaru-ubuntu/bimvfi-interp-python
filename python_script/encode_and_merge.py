@@ -1,10 +1,14 @@
 import os
 import platform
+import select
 import subprocess
 import shutil
 import re
 import time
 import json
+
+from python_script.interrupt import StopRequested, raise_if_stopped
+from python_script.temp_storage import cleanup_workspace
 
 def info(msg, queue=None):
     if queue is not None:
@@ -16,7 +20,9 @@ def encode_video(
     temp="temp",
     config_path="config",
     queue=None,
-    lang="en"
+    lang="en",
+    workspace=None,
+    stop_event=None
 ):
     if lang == "ja":
         info("エンコード中・・・。", queue)
@@ -67,8 +73,14 @@ def encode_video(
     Frate2 = round(Frate * magnification, 3)
 
     filename2 = os.path.splitext(os.path.basename(filename))[0]
-    video_output = "temp_output.mkv"
-    audio_output = "temp_audio.wav"
+    # 中間動画・中間音声も作業フォルダ (RAM設定ならメモリ上) に置く。
+    # 最終出力だけをディスクへ書き出すので、SSDへの二重書き込みが減ります。
+    if workspace is not None:
+        video_output = workspace.path("temp_output.mkv")
+        audio_output = workspace.path("temp_audio.wav")
+    else:
+        video_output = os.path.join(temp, "temp_output.mkv")
+        audio_output = os.path.join(temp, "temp_audio.wav")
     final_output = f"{filename2}_x{int(magnification)}.mkv"
 
     windows_codec_map = {
@@ -151,16 +163,47 @@ def encode_video(
             video_output
         ]
 
-    def show_progress(stderr, total_frames):
+    def show_progress(process, total_frames):
+        # ffmpeg は進捗を改行なしの \r で出すため、``for line in stderr``
+        # では終了まで行が来ず、進捗表示も STOP も効かない。チャンクで
+        # 読み、\r / \n で分割して解析する。
         progress_pattern = r'frame=\s*(\d+)'
         start_time = time.time()
-        for line in stderr:
-            match_progress = re.search(progress_pattern, line)
-            if match_progress:
-                current_frames = int(match_progress.group(1))
-                elapsed = time.time() - start_time
-                fps = current_frames / elapsed if elapsed > 0 else 0.0
-                info(f"[PROGRESS] {current_frames}/{total_frames} (avg: {fps:.2f} fps)", queue)
+        buffer = ""
+        fd = process.stderr.fileno()
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                if process.poll() is None:
+                    process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except Exception:
+                    pass
+                raise StopRequested("エンコードを停止しました")
+            # データが来なくても 0.1 秒で止まって STOP を確認できるよう、
+            # select でポーリングしてから読む。
+            try:
+                readable, _, _ = select.select([fd], [], [], 0.1)
+            except (OSError, ValueError):
+                break
+            if not readable:
+                continue
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buffer += chunk.decode("utf-8", errors="ignore")
+            parts = re.split(r'[\r\n]+', buffer)
+            buffer = parts.pop()  # 未完の末尾は次チャンクへ残す
+            for part in parts:
+                match_progress = re.search(progress_pattern, part)
+                if match_progress:
+                    current_frames = int(match_progress.group(1))
+                    elapsed = time.time() - start_time
+                    fps = current_frames / elapsed if elapsed > 0 else 0.0
+                    info(f"[PROGRESS] {current_frames}/{total_frames} (avg: {fps:.2f} fps)", queue)
 
     process = subprocess.Popen(
         ffmpeg_command,
@@ -168,8 +211,9 @@ def encode_video(
         stderr=subprocess.PIPE,
         universal_newlines=True
     )
-    show_progress(process.stderr, file_count)
+    show_progress(process, file_count)
     process.wait()
+    raise_if_stopped(stop_event)
 
     # 音声抽出
     audio_extract_command = [
@@ -190,6 +234,7 @@ def encode_video(
             info("No audio file found. Outputting video only.", queue)
         audio_exists = False
 
+    raise_if_stopped(stop_event)
     final_merge_command = [
         ffmpeg_path,
         '-i', video_output,
@@ -221,10 +266,16 @@ def encode_video(
         info("[PROGRESS] Encoding finished.", queue)
 
     if temp_del == "0":
-        shutil.rmtree(temp)
+        if workspace is not None:
+            cleanup_workspace(workspace, keep_temp=False, queue=queue, lang=lang)
+        else:
+            shutil.rmtree(temp)
     else:
-        if lang == "ja":
-            info("tempフォルダを残します。", queue)
-        elif lang == "en":
-            info("Leaving temp folder as is.", queue)
+        if workspace is not None:
+            cleanup_workspace(workspace, keep_temp=True, queue=queue, lang=lang)
+        else:
+            if lang == "ja":
+                info("tempフォルダを残します。", queue)
+            elif lang == "en":
+                info("Leaving temp folder as is.", queue)
 

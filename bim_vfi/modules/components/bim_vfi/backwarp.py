@@ -12,7 +12,12 @@ def backwarp(tenIn:torch.Tensor, tenFlow:torch.Tensor, mode='bilinear'):
         tenFlow = tenFlow * (2.0 / ((tenFlow.shape[3] and tenFlow.shape[2]) - 1.0))
 
     elif tenFlow.shape[3] != tenFlow.shape[2]:
-        tenFlow = tenFlow * torch.tensor(data=[2.0 / (tenFlow.shape[3] - 1.0), 2.0 / (tenFlow.shape[2] - 1.0)], dtype=tenFlow.dtype, device=tenFlow.device).view(1, 2, 1, 1)
+        # 注意: torch.tensor(data=[...]) という「キーワード呼び」は torch.export の
+        # 非strictトレースで IndexError になる (Positionalで書く)。
+        tenFlow = tenFlow * torch.tensor([2.0 / (tenFlow.shape[3] - 1.0),
+                                         2.0 / (tenFlow.shape[2] - 1.0)],
+                                         dtype=tenFlow.dtype,
+                                         device=tenFlow.device).view(1, 2, 1, 1)
 
 
     return torch.nn.functional.grid_sample(input=tenIn, grid=(objBackwarpcache['grid' + str(tenFlow.dtype) + str(tenFlow.device) + str(tenFlow.shape[2]) + str(tenFlow.shape[3])] + tenFlow).permute(0, 2, 3, 1), mode=mode, padding_mode='zeros', align_corners=True)

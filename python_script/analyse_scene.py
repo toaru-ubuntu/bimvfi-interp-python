@@ -1,6 +1,8 @@
 import os
 import json
 
+from python_script.interrupt import raise_if_stopped
+
 def info(msg, queue=None):
     if queue is not None:
         queue.put(msg + "\n")
@@ -20,7 +22,7 @@ def median(data):
 
 def analyse_scene_calculate(
     config_path, psnr_file_path, psnr_ratio_file_path, scene_change_frame_file, scene_threshold_file, file_count_file,
-    queue=None, lang="en"
+    queue=None, lang="en", stop_event=None
 ):
     # thinning_ratioを読み取り (JSON形式)
     try:
@@ -61,6 +63,7 @@ def analyse_scene_calculate(
 
     # 各シーンごとに処理
     for i in range(len(scene_frames) - 1):
+        raise_if_stopped(stop_event)
         start = scene_frames[i]
         end = scene_frames[i + 1] - 2  # PSNRインデックスに合わせて -2
 

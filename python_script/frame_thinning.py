@@ -2,6 +2,8 @@ import os
 import shutil
 import time
 
+from python_script.interrupt import raise_if_stopped
+
 def info(msg, queue=None):
     """キューがあればqueue.put、なければprintする共通メッセージ関数"""
     if queue is not None:
@@ -9,7 +11,7 @@ def info(msg, queue=None):
     else:
         print(msg)
 
-def frame_thinning(psnr_file_path, psnr_ratio_file_path, scene_threshold_file, jpg_folder, output_jpg, queue=None, lang="en"):
+def frame_thinning(psnr_file_path, psnr_ratio_file_path, scene_threshold_file, jpg_folder, output_jpg, queue=None, lang="en", temp_folder=None, stop_event=None):
     if lang == "ja":
         info("重複フレームを探しています・・・。", queue)
     elif lang == "en":
@@ -49,6 +51,7 @@ def frame_thinning(psnr_file_path, psnr_ratio_file_path, scene_threshold_file, j
         for j in range(start, end + 1):
             if j >= len(psnr_values) or j >= len(psnr_ratios):
                 continue
+            raise_if_stopped(stop_event)
 
             psnr = psnr_values[j]
             ratio = psnr_ratios[j]
@@ -81,6 +84,7 @@ def frame_thinning(psnr_file_path, psnr_ratio_file_path, scene_threshold_file, j
         info("Deleting duplicate frames...", queue)
 
     for frame in frame_thinning:
+        raise_if_stopped(stop_event)
         file_to_delete = os.path.join(output_jpg, frame)
         if os.path.exists(file_to_delete):
             os.remove(file_to_delete)
@@ -88,8 +92,10 @@ def frame_thinning(psnr_file_path, psnr_ratio_file_path, scene_threshold_file, j
     # 最後のフレームは必ず残す
     shutil.copy(os.path.join(jpg_folder, last_file), output_jpg)
 
-    # 削除リストを保存
-    output_file = os.path.join("temp", "frame_thinning.txt")
+    # 削除リストを保存 (temp_folder はメモリディスク上の場合あり)
+    if temp_folder is None:
+        temp_folder = os.path.dirname(psnr_file_path) or "temp"
+    output_file = os.path.join(temp_folder, "frame_thinning.txt")
     with open(output_file, 'w', encoding="utf-8") as f:
         for value in frame_thinning:
             f.write(f"{value}\n")

@@ -4,6 +4,8 @@ import re
 import time
 from multiprocessing import Pool
 
+from python_script.interrupt import StopRequested
+
 def info(msg, queue=None):
     """キューがあればqueue.put、なければprintする共通メッセージ関数"""
     if queue is not None:
@@ -68,7 +70,9 @@ def calculate_psnr(
                         queue.put("[INFO] psnr計算が中断されました。\n")
                     elif lang == "en":
                         queue.put("[INFO] PSNR calculation was stopped.\n")
-                return
+                # Pool の __exit__ が terminate() するため、未完了タスクは
+                # ここで止まる。結果ファイルは書かずに中断する。
+                raise StopRequested("PSNR 計算を停止しました")
             on_result(result)
 
     with open(psnr_file_path, "w", encoding="utf-8") as f:

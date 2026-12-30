@@ -1,5 +1,7 @@
 import os
 
+from python_script.interrupt import raise_if_stopped
+
 def info(msg, queue=None):
     """キューがあればqueue.put、なければprintする共通メッセージ関数"""
     if queue is not None:
@@ -7,7 +9,7 @@ def info(msg, queue=None):
     else:
         print(msg)
         
-def calculate_psnr_ratio(psnr_file_path, psnr_ratio_file_path, queue=None, lang="en"):
+def calculate_psnr_ratio(psnr_file_path, psnr_ratio_file_path, queue=None, lang="en", stop_event=None):
     # PSNR値を読み込む
     with open(psnr_file_path, "r", encoding="utf-8") as f:
         psnr_values = [float(line.strip()) for line in f if line.strip()]
@@ -20,6 +22,8 @@ def calculate_psnr_ratio(psnr_file_path, psnr_ratio_file_path, queue=None, lang=
     # 比率を計算（次 / 現在）
     psnr_ratio = []
     for i in range(len(psnr_values) - 1):
+        if i % 256 == 0:
+            raise_if_stopped(stop_event)
         current = psnr_values[i]
         next_val = psnr_values[i + 1]
         if current == 0:

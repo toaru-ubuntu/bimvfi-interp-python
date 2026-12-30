@@ -1,5 +1,5 @@
 import os
-import shutil
+
 
 def info(msg, queue=None):
     """キューがあればqueue.put、なければprintする共通メッセージ関数"""
@@ -7,37 +7,17 @@ def info(msg, queue=None):
         queue.put(msg + "\n")
     else:
         print(msg)
-        
-def all_definition(temp_folder, config_path, material_folder, queue=None, lang="en"):
-    # tempフォルダ削除
-    if os.path.exists(temp_folder):
-        try:
-            shutil.rmtree(temp_folder)
-            if lang == "ja":
-                info("前回の temp フォルダを削除しました。", queue)
-            elif lang == "en":
-                info("Previous temp folder was deleted.", queue)
-        except Exception as e:
-            if lang == "ja":
-                info(f"[ERROR] temp フォルダ削除中にエラー: {e}", queue)
-            elif lang == "en":
-                info(f"[ERROR] Error occurred while deleting temp folder: {e}", queue)
 
-    # temp_output.mkv と temp_audio.wav の削除
-    for temp_file in ["temp_output.mkv", "temp_audio.wav"]:
-        if os.path.exists(temp_file):
-            try:
-                os.remove(temp_file)
-                if lang == "ja":
-                    info(f"{temp_file} を削除しました。", queue)
-                elif lang == "en":
-                    info(f"{temp_file} was deleted.", queue)
-            except Exception as e:
-                if lang == "ja":
-                    info(f"[ERROR] {temp_file} 削除中にエラー: {e}", queue)
-                elif lang == "en":
-                    info(f"[ERROR] Error occurred while deleting {temp_file}: {e}", queue)
-            
+
+def all_definition(config_path, material_folder, queue=None, lang="en"):
+    """処理開始前のチェック。
+
+    ※ tempフォルダ (中間JPEGの作業場所) の作成・掃除は
+       python_script/temp_storage.py の prepare_workspace() が行います。
+       メモリディスクで処理する設定の場合、フォルダの場所が毎回変わるため、
+       ここで ./temp を直接触ることはしません。
+    """
+
     # configファイルの有無を確認
     if not os.path.exists(config_path):
         if lang == "ja":
@@ -47,7 +27,7 @@ def all_definition(temp_folder, config_path, material_folder, queue=None, lang="
             info("[ERROR] Config file not found.", queue)
             info("Please save your settings once from the settings window.", queue)
         return None
-                
+
     # materialフォルダの有無を確認
     if not os.path.exists(material_folder):
         if lang == "ja":
@@ -68,4 +48,3 @@ def all_definition(temp_folder, config_path, material_folder, queue=None, lang="
             info("[ERROR] No video files found in the material folder.", queue)
             info("[ERROR] Please put a video file in the material folder.", queue)
         return "no_file"
-
